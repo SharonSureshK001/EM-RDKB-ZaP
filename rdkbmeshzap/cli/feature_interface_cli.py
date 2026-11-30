@@ -208,15 +208,6 @@ class FeatureInterfaceCLI(DatabaseModule,
             if (match := re.match(pattern, line, re.IGNORECASE))
         ]
     
-    def get_backhaul_link_details(self, device: str, interface: str) -> tuple:
-        """
-        Get (bssid, ssid) of the active backhaul link; None for a field that is not reported.
-        """
-        zi_logger.print_context()
-        bssids = self.get_iw_link_details(device, interface, 'bssid')
-        ssids = self.get_iw_link_details(device, interface, 'ssid')
-        return (bssids[0].lower() if bssids else None, ssids[0].strip() if ssids else None)
-
     def get_iw_station_details(self, device: str, interface: str, value: str) -> list:
         """
         Get normalized details from ``iw dev <interface> station dump``.

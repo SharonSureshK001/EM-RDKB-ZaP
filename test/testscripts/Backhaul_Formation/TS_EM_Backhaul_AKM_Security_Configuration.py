@@ -36,26 +36,32 @@ def test_em_backhaul_akm_security_configuration(initialize):
 
         report_logger.print_step("STEP 2: Verify wireless backhaul association")
         verify_backhaul_association(initialize, agent, backhaul_iface, expected_ssid)
-        report_logger.print_success(f"PASS: {agent} is connected to the backhaul SSID")
 
         report_logger.print_step("STEP 3: Verify signal strength and link parameters")
         signal = initialize.get_iw_link_details(agent, backhaul_iface, "signal")
         freq = initialize.get_iw_link_details(agent, backhaul_iface, "freq")
         rates = initialize.get_iw_link_details(agent, backhaul_iface, "rates")
         tx_rates = [rate for direction, rate, _ in rates if direction.lower() == "tx"]
-        assert signal, f"{agent}: Signal strength information missing"
-        assert freq and float(freq[0]) > 0, f"{agent}: Frequency information missing"
-        assert tx_rates and float(tx_rates[0]) > 0, f"{agent}: Transmit bitrate information missing"
+
+        report_logger.print_success(f"{agent}: signal={signal}, freq={freq}, tx_rates={tx_rates}")
+
+        if not signal:
+            report_logger.print_error(f"FAIL: {agent}: Signal strength information missing on {backhaul_iface}")
+            raise AssertionError(f"{agent}: Signal strength information missing")
+        if not freq or float(freq[0]) <= 0:
+            report_logger.print_error(f"FAIL: {agent}: Frequency information missing or invalid on {backhaul_iface}: {freq}")
+            raise AssertionError(f"{agent}: Frequency information missing")
+        if not tx_rates or float(tx_rates[0]) <= 0:
+            report_logger.print_error(f"FAIL: {agent}: Transmit bitrate information missing or invalid on {backhaul_iface}: {tx_rates}")
+            raise AssertionError(f"{agent}: Transmit bitrate information missing")
         report_logger.print_success(f"PASS: Valid link information displayed (signal={signal[0]} dBm, freq={freq[0]} MHz, tx={tx_rates[0]})")
 
         report_logger.print_step("STEP 4: Verify Controller-Agent connectivity")
         verify_controller_connectivity(initialize, agent, controller_ip)
-        report_logger.print_success("PASS: Controller-Agent connectivity established")
 
         report_logger.print_step("STEP 5: Verify Agent remains connected")
         time.sleep(30)
         verify_backhaul_association(initialize, agent, backhaul_iface, expected_ssid)
-        report_logger.print_success("PASS: Agent remained connected to the backhaul SSID")
     except Exception as exc:
         report_logger.print_error(f"FAIL: test_em_backhaul_akm_security_configuration: {exc}")
         raise

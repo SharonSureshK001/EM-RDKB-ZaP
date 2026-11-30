@@ -19,6 +19,7 @@ from rdkbmeshzap.common_utils import device_utils, report_logger
 from rdkbmeshzap.common_utils.backhaul_utils import (
     DOWN_WAIT_SECONDS,
     EAPOL_CAPTURE_FILTER,
+    get_backhaul_link_details,
     verify_eapol_handshake,
     wait_for_reconnect,
     verify_bssid_owned_by_controller
@@ -51,9 +52,13 @@ def test_em_backhaul_reassociation(initialize):
         backhaul_iface = initialize.read_from_database(agent, "backhaul_interface")
 
         report_logger.print_step("STEP 1: Verify current backhaul association")
-        pre_bssid, pre_ssid = initialize.get_backhaul_link_details(agent, backhaul_iface)
-        assert pre_bssid, f"{agent}: Backhaul is not connected on {backhaul_iface}."
-        assert pre_ssid == expected_ssid, f"{agent}: Connected SSID {pre_ssid!r}, expected {expected_ssid!r}"
+        pre_bssid, pre_ssid = get_backhaul_link_details(initialize, agent, backhaul_iface)
+        if not pre_bssid:
+            report_logger.print_error(f"FAIL: {agent}: Backhaul is not connected on {backhaul_iface}")
+            raise AssertionError(f"{agent}: Backhaul is not connected on {backhaul_iface}.")
+        if pre_ssid != expected_ssid:
+            report_logger.print_error(f"FAIL: {agent}: Connected SSID {pre_ssid!r}, expected {expected_ssid!r}")
+            raise AssertionError(f"{agent}: Connected SSID {pre_ssid!r}, expected {expected_ssid!r}")
         verify_bssid_owned_by_controller(initialize, agent, pre_bssid)
         report_logger.print_success(f"PASS: Connected to Controller BSSID {pre_bssid}, SSID {pre_ssid}")
 
@@ -72,7 +77,7 @@ def test_em_backhaul_reassociation(initialize):
         try:
             initialize.execute_command(agent, restart_cmd)
         except Exception as exc:
-            report_logger.print_info(f"Expected interruption during restart: {exc}")
+            report_logger.print_info(f"INFO: Expected interruption during restart: {exc}")
 
         report_logger.print_step("STEP 3A: Verify disconnect occurred")
         disconnect_seen = False
@@ -82,22 +87,26 @@ def test_em_backhaul_reassociation(initialize):
                 connected = initialize.get_wireless_backhaul_connection_status(agent, backhaul_iface)
             except Exception as exc:
                 if not initialize.is_device_alive(agent):
-                    report_logger.print_info(f"{agent}: Device unreachable during restart: {exc}")
+                    report_logger.print_info(f"INFO: {agent}: Device unreachable during restart: {exc}")
                     disconnect_seen = True
                     break
-                report_logger.print_info(f"{agent}: Unable to read link status, retrying: {exc}")
+                report_logger.print_info(f"INFO: {agent}: Unable to read link status, retrying: {exc}")
                 time.sleep(2)
                 continue
             if not connected:
                 disconnect_seen = True
                 break
             time.sleep(2)
-        assert disconnect_seen, f"{agent}: Backhaul interface never entered disconnected state"
+        if not disconnect_seen:
+            report_logger.print_error(f"FAIL: {agent}: Backhaul interface never entered disconnected state")
+            raise AssertionError(f"{agent}: Backhaul interface never entered disconnected state")
         report_logger.print_success("PASS: Disconnect observed")
 
         report_logger.print_step("STEP 4: Verify backhaul reconnection")
         reconnect = wait_for_reconnect(initialize, agent, backhaul_iface, expected_ssid)
-        assert reconnect, f"{agent}: Backhaul did not reconnect to {expected_ssid!r}"
+        if not reconnect:
+            report_logger.print_error(f"FAIL: {agent}: Backhaul did not reconnect to {expected_ssid!r}")
+            raise AssertionError(f"{agent}: Backhaul did not reconnect to {expected_ssid!r}")
         post_bssid, post_ssid = reconnect
         report_logger.print_success(f"PASS: Reconnected to BSSID {post_bssid}, SSID {post_ssid}")
 
@@ -108,9 +117,11 @@ def test_em_backhaul_reassociation(initialize):
         report_logger.print_success(f"PASS: Captured {frame_count} EAPOL-Key frame(s)")
 
         report_logger.print_step("STEP 6: Verify connectivity restoration")
-        report_logger.print_info(f"Pre-reassociation : BSSID {pre_bssid}, SSID {pre_ssid}")
-        report_logger.print_info(f"Post-reassociation: BSSID {post_bssid}, SSID {post_ssid}")
-        assert post_ssid == pre_ssid == expected_ssid, f"{agent}: Backhaul SSID changed after reassociation (pre {pre_ssid!r}, post {post_ssid!r}, expected {expected_ssid!r})"
+        report_logger.print_info(f"INFO: Pre-reassociation : BSSID {pre_bssid}, SSID {pre_ssid}")
+        report_logger.print_info(f"INFO: Post-reassociation: BSSID {post_bssid}, SSID {post_ssid}")
+        if not (post_ssid == pre_ssid == expected_ssid):
+            report_logger.print_error(f"FAIL: {agent}: Backhaul SSID changed after reassociation (pre {pre_ssid!r}, post {post_ssid!r}, expected {expected_ssid!r})")
+            raise AssertionError(f"{agent}: Backhaul SSID changed after reassociation (pre {pre_ssid!r}, post {post_ssid!r}, expected {expected_ssid!r})")
         verify_bssid_owned_by_controller(initialize, agent, post_bssid)
         if post_bssid != pre_bssid:
             report_logger.print_info(f"INFO: {agent} moved between Controller BSSs ({pre_bssid} -> {post_bssid})")
@@ -122,9 +133,11 @@ def test_em_backhaul_reassociation(initialize):
             replies = re.findall(r"\d+\s+bytes\s+from", ping_output, re.IGNORECASE)
             if ping_rc == 0 and len(replies) == 3:
                 break
-            report_logger.print_info(f"Ping attempt {attempt}/3: {len(replies)} of 3 replies, retrying")
+            report_logger.print_info(f"INFO: Ping attempt {attempt}/3: {len(replies)} of 3 replies, retrying")
             time.sleep(5)
-        assert len(replies) == 3, f"Connectivity not restored after reassociation. Received {len(replies)} of 3 ping replies in the last attempt.\n{ping_output}"
+        if len(replies) != 3:
+            report_logger.print_error(f"FAIL: Connectivity not restored after reassociation. Received {len(replies)} of 3 ping replies in the last attempt.\n{ping_output}")
+            raise AssertionError(f"Connectivity not restored after reassociation. Received {len(replies)} of 3 ping replies in the last attempt.\n{ping_output}")
         report_logger.print_success(f"PASS: Controller reached Agent ({agent_ip}) with {len(replies)} of 3 ping replies")
     except Exception as exc:
         report_logger.print_error(f"FAIL: test_em_backhaul_reassociation: {exc}")
