@@ -18,6 +18,7 @@ from rdkbmeshzap.common_utils.backhaul_utils import (
     get_backhaul_link_details,
     verify_backhaul_association,
     verify_controller_connectivity,
+    verify_bssid_owned_by_controller,
 )
 
 def test_em_backhaul_akm_security_configuration(initialize):
@@ -35,6 +36,7 @@ def test_em_backhaul_akm_security_configuration(initialize):
         if not bh_bssid:
             report_logger.print_error(f"FAIL: {agent}: Backhaul is not connected on {backhaul_iface}, cannot find the Controller backhaul BSSID")
             raise AssertionError(f"{agent}: Backhaul is not connected on {backhaul_iface}")
+        verify_bssid_owned_by_controller(initialize, agent, bh_bssid)
         controller_mac = initialize.read_from_database("controller", "2g_radio_mac")
         device_index = device_utils.retrieve_and_store_device_index(initialize, "controller", controller_mac)
         radio_index = initialize.get_radio_index("controller", bh_bssid)

@@ -40,6 +40,7 @@ controller:
     backhaul_interface: 'wifi.x'                             # Dynamically discovered managed backhaul interface
     backhaul_capture_iface: 'eth0_virt_peer'                # Interface used for capturing backhaul traffic
     filter_1905: 'ether proto 0x893a'                       # Packet capture filter for IEEE 1905 traffic
+    filter_eapol: 'ether proto 0x888e'                      # Packet capture filter for EAPOL traffic
     wifi_device: 'radio'                                    # Wi-Fi device identifier used by the framework
     wifi_iface: 'default_radio{}'                           # Wi-Fi interface naming pattern
     wifi_ifname: 'wifi'                                     # Base name of the Wi-Fi interface
@@ -83,6 +84,7 @@ extender1:
     backhaul_interface: 'wifi.x'                            # Dynamically discovered managed backhaul interface
     backhaul_capture_iface: 'eth1_virt_peer'                # Interface used for capturing backhaul traffic
     filter_1905: 'ether proto 0x893a'                       # Packet capture filter for IEEE 1905 traffic
+    filter_eapol: 'ether proto 0x888e'                      # Packet capture filter for EAPOL traffic
     pcap_remote_dir: '/home/root/pcap_logs'                # Directory where packet captures are stored
     pcap_local_dir: '/home/testing/pcap_logs'               # Local capture directory
     wifi_ifname: 'wifi'                                     # Base Wi-Fi interface name on Extender 1
@@ -101,6 +103,7 @@ extender2:
     wifi_ifname: 'wifi'                                     # Base Wi-Fi interface name on Extender 2
     backhaul_capture_iface: 'eth1_virt_peer'                # Interface used for capturing backhaul traffic
     filter_1905: 'ether proto 0x893a'                       # Packet capture filter for IEEE 1905 traffic
+    filter_eapol: 'ether proto 0x888e'                      # Packet capture filter for EAPOL traffic
     pcap_remote_dir: '/home/root/pcap_logs'                # Directory where packet captures are stored
     pcap_local_dir: '/home/testing/pcap_logs'               # Local capture directory
     backhaul_iface_index2: <wifi.1.1.sta(n)>                # Backhaul interface index
@@ -117,6 +120,7 @@ extender3:
     backhaul_interface: 'wifi.x'                             # Dynamically discovered managed backhaul interface
     backhaul_capture_iface: 'eth1_virt_peer'                # Interface used for capturing backhaul traffic
     filter_1905: 'ether proto 0x893a'                       # Packet capture filter for IEEE 1905 traffic
+    filter_eapol: 'ether proto 0x888e'                      # Packet capture filter for EAPOL traffic
     pcap_remote_dir: '/home/root/pcap_logs'                # Directory where packet captures are stored
     pcap_local_dir: '/home/testing/pcap_logs'               # Local capture directory
     wifi_ifname: 'wifi'                                     # Base Wi-Fi interface name on Extender 3
@@ -134,6 +138,7 @@ test_parameters:
     execution_mode: <browser / terminal>                    # Test selection interface: terminal or browser
     controller_recovery_kpi_seconds: 300                    # Controller Recovery KPI threshold in seconds
     agent_recovery_kpi_seconds: 240                         # Agent Recovery KPI threshold in seconds
+    backhaul_interface_down_wait_seconds: 10                # Seconds the backhaul interface stays down during reassociation test
     device_stability:
         Endurance_test_duration_in_seconds: 86400               # Stability test duration in seconds
         ssid_update_max_count: 100                              # Stability test Maximum number of SSID updates during the test
