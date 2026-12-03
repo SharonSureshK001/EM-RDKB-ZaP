@@ -17,15 +17,14 @@ import time
 from contextlib import suppress
 from rdkbmeshzap.common_utils import device_utils, report_logger
 from rdkbmeshzap.common_utils.backhaul_utils import (
-    DOWN_WAIT_SECONDS,
-    EAPOL_CAPTURE_FILTER,
+    get_eapol_capture_filter,
+    get_interface_down_wait_seconds,
     get_backhaul_link_details,
     verify_eapol_handshake,
     wait_for_reconnect,
     verify_bssid_owned_by_controller
 )
 
-# PUBLIC_INTERFACE
 def test_em_backhaul_reassociation(initialize):
     """
     Objective:
@@ -39,7 +38,7 @@ def test_em_backhaul_reassociation(initialize):
       - New EAPOL exchange observed
       - Controller regains connectivity
     """
-    controller = "controller"
+
     capture_running = False
     capture_name = None
     agent = None
@@ -47,7 +46,7 @@ def test_em_backhaul_reassociation(initialize):
     try:
         agent = device_utils.get_enabled_extenders(initialize)[0]
         capture_name = device_utils.create_capture_name("backhaul_reassoc", agent)
-        expected_ssid = initialize.read_from_database(controller, "mesh_backhaul_ssid")
+        expected_ssid = initialize.read_from_database("controller", "mesh_backhaul_ssid")
         agent_ip = initialize.read_from_database(agent, "bridge_ip")
         backhaul_iface = initialize.read_from_database(agent, "backhaul_interface")
 
@@ -63,15 +62,16 @@ def test_em_backhaul_reassociation(initialize):
         report_logger.print_success(f"PASS: Connected to Controller BSSID {pre_bssid}, SSID {pre_ssid}")
 
         report_logger.print_step("STEP 2: Start EAPOL packet capture")
-        initialize.start_frame_capture(agent, backhaul_iface, EAPOL_CAPTURE_FILTER, capture_name)
+        initialize.start_frame_capture(agent, backhaul_iface, get_eapol_capture_filter(initialize, agent), capture_name)
         capture_running = True
         time.sleep(2)
         report_logger.print_success(f"PASS: Packet capture started ({capture_name})")
 
         report_logger.print_step("STEP 3: Restart backhaul interface")
+        down_wait = get_interface_down_wait_seconds(initialize)
         restart_cmd = (
             f"setsid nohup sh -c 'ifconfig {backhaul_iface} down; "
-            f"sleep {DOWN_WAIT_SECONDS:g}; ifconfig {backhaul_iface} up' "
+            f"sleep {down_wait:g}; ifconfig {backhaul_iface} up' "
             f"> /dev/null 2>&1 < /dev/null &"
         )
         try:
@@ -129,7 +129,7 @@ def test_em_backhaul_reassociation(initialize):
         replies = []
         ping_output = ""
         for attempt in range(1, 4):
-            ping_output, ping_rc = initialize.execute_command(controller, f"ping -c 3 -W 2 {agent_ip}", return_rc=True)
+            ping_output, ping_rc = initialize.execute_command("controller", f"ping -c 3 -W 2 {agent_ip}", return_rc=True)
             replies = re.findall(r"\d+\s+bytes\s+from", ping_output, re.IGNORECASE)
             if ping_rc == 0 and len(replies) == 3:
                 break

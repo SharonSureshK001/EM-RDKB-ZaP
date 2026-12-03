@@ -15,23 +15,32 @@
 import time
 from rdkbmeshzap.common_utils import device_utils, report_logger
 from rdkbmeshzap.common_utils.backhaul_utils import (
+    get_backhaul_link_details,
     verify_backhaul_association,
     verify_controller_connectivity,
 )
 
-# PUBLIC_INTERFACE
 def test_em_backhaul_akm_security_configuration(initialize):
     """Verify configured backhaul AKM and successful wireless backhaul association."""
     report_logger.print_test("Entering test_em_backhaul_akm_security_configuration")
-    controller = "controller"
+    # controller = "controller"
     try:
         agent = device_utils.get_enabled_extenders(initialize)[0]
         backhaul_iface = initialize.read_from_database(agent, "backhaul_interface")
-        expected_ssid = initialize.read_from_database(controller, "mesh_backhaul_ssid")
-        controller_ip = initialize.read_from_database(controller, "bridge_ip")
+        expected_ssid = initialize.read_from_database("controller", "mesh_backhaul_ssid")
+        controller_ip = initialize.read_from_database("controller", "bridge_ip")
 
         report_logger.print_step("STEP 1: Verify AKM configuration")
-        value = initialize.get_backhaul_akm(controller)
+        bh_bssid, _ = get_backhaul_link_details(initialize, agent, backhaul_iface)
+        if not bh_bssid:
+            report_logger.print_error(f"FAIL: {agent}: Backhaul is not connected on {backhaul_iface}, cannot find the Controller backhaul BSSID")
+            raise AssertionError(f"{agent}: Backhaul is not connected on {backhaul_iface}")
+        controller_mac = initialize.read_from_database("controller", "2g_radio_mac")
+        device_index = device_utils.retrieve_and_store_device_index(initialize, "controller", controller_mac)
+        radio_index = initialize.get_radio_index("controller", bh_bssid)
+        bss_index = initialize.get_bss_index("controller", bh_bssid)
+        value = initialize.get_backhaul_akm("controller", device_index, radio_index, bss_index)
+
         report_logger.print_success(f"PASS: Configured AKM: {value}")
 
         report_logger.print_step("STEP 2: Verify wireless backhaul association")

@@ -170,14 +170,14 @@ class FeatureInterfaceDE(DatabaseModule,
 
         return output.partition('Value')[2].lstrip(' :').split()[0]
     
-    def get_backhaul_akm(self, device: str) -> str:
+    def get_backhaul_akm(self, device: str, device_index: str, radio_index: str, bss_index: str) -> str:
         """
         Get the BackhaulAKMsAllowed value of the controller backhaul BSS.
         """
         zi_logger.print_context()
         connection = self.db_obj.read_from_database(device, 'connection')
         connection_obj = self.get_connection_module_object(connection)
-        cmd = "rbuscli get Device.WiFi.DataElements.Network.Device.1.Radio.1.BSS.1.BackhaulAKMsAllowed"
+        cmd = f"rbuscli get Device.WiFi.DataElements.Network.Device.{device_index}.Radio.{radio_index}.BSS.{bss_index}.BackhaulAKMsAllowed"
         output, error = connection_obj.execute_command(device, cmd, return_stderr=True)
         if 'Value :' not in output:
             raise RuntimeError(f"Command execution failed : {output.strip()}")

@@ -24,10 +24,16 @@ from rdkbmeshzap.common_utils import report_logger
 from rdkbmeshzap.common_utils import device_utils
 from rdkbmeshzap.common_utils.recovery_utils import get_recovery_kpi, RETRY_INTERVAL_SECONDS
 
-DOWN_WAIT_SECONDS = 10
-EAPOL_CAPTURE_FILTER = "ether proto 0x888e"
 ETHERTYPE_EAPOL = 0x888E
 EAPOL_TYPE_KEY = 3
+
+def get_eapol_capture_filter(initialize, device):
+    """Return the EAPOL capture filter configured for the device in platform YAML."""
+    return initialize.read_from_database(device, "filter_eapol")
+
+def get_interface_down_wait_seconds(initialize):
+    """Return the configured backhaul interface down-wait time in seconds."""
+    return float(initialize.read_from_database("test_parameters", "backhaul_interface_down_wait_seconds"))
 
 def get_backhaul_link_details(initialize, agent, backhaul_iface):
     """
