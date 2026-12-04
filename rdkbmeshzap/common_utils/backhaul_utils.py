@@ -48,32 +48,43 @@ def get_backhaul_link_details(initialize, agent, backhaul_iface):
     ssids = initialize.get_iw_link_details(agent, backhaul_iface, "ssid")
     return (bssids[0].lower() if bssids else None, ssids[0].strip() if ssids else None)
 
-def get_advertised_backhaul_akm(initialize, agent, backhaul_iface, bssid, expected_ssid):
+# Canonical AKM suites: sae (WPA3-Personal incl. SAE-EXT-KEY/FT), psk (WPA2-Personal), eap (802.1X enterprise)
+AKM_ALIASES = {
+    "sae": "sae", "sae-ext-key": "sae", "ft-sae": "sae",
+    "psk": "psk", "wpa2-psk": "psk", "psk-sha256": "psk", "ft-psk": "psk",
+    "eap": "eap", "dot1x": "eap", "wpa-eap": "eap", "802.1x": "eap", "eap-sha256": "eap",
+}
+
+
+def canonical_akm_suites(value):
+    """Return the set of canonical AKM suites in a configured value such as 'sae' or 'psk+sae'."""
+    tokens = [t for t in re.split(r"[,+\s]+", str(value).strip().lower()) if t]
+    return {AKM_ALIASES.get(t, f"unknown({t})") for t in tokens}
+
+def get_advertised_backhaul_akm(initialize, agent, backhaul_iface, bssid):
     """
-    Syntax: get_advertised_backhaul_akm(initialize, agent, backhaul_iface, bssid, expected_ssid)
-    Description: Read the AKM suites advertised in the RSN element from 'iw scan dump' on the Agent. The
-                 connected BSSID is used when listed, otherwise every BSS advertising expected_ssid.
+    Syntax: get_advertised_backhaul_akm(initialize, agent, backhaul_iface, bssid)
+    Description: Read the AKM suites advertised by the connected backhaul BSSID from 'iw scan dump' on the
+                 Agent. No active scan is triggered (an off-channel scan drops the backhaul link that carries the management SSH); the cached scan dump is re-read until the BSSID is listed.
     Parameters: initialize - Testbed interface; agent - Agent device name; backhaul_iface - Agent backhaul
-                interface; bssid - connected backhaul BSSID; expected_ssid - backhaul SSID.
-    Return Value: Set of normalized security families (WPA2, WPA3, ...); empty set if none found.
+                interface; bssid - connected backhaul BSSID.
+    Return Value: Set of normalized security families (WPA2, WPA3, ...); empty set if the BSSID has no entry.
     """
-    result = initialize.execute_command(agent, f"iw dev {shlex.quote(backhaul_iface)} scan dump")
-    text = str(result[0] if isinstance(result, (tuple, list)) else result)
-    by_bssid, by_ssid = set(), set()
-    for block in re.split(r"(?m)^BSS ", text)[1:]:
-        match = re.match(r"([0-9a-fA-F:]{17})", block)
-        suites = re.search(r"Authentication suites:\s*(.*)", block)
-        if not match or not suites:
-            continue
-        names = {"SAE": "sae", "PSK": "psk", "802.1X": "eap"}
-        found = {names[t] for t in re.findall(r"SAE|PSK|802\.1X", suites.group(1))}
-        families = {device_utils.normalize_security(t) for t in found}
-        if match.group(1).lower() == str(bssid).lower():
-            by_bssid |= families
-        ssid = re.search(r"(?m)^\s*SSID: (.*)$", block)
-        if ssid and ssid.group(1).strip() == expected_ssid:
-            by_ssid |= families
-    return by_bssid or by_ssid
+    iface = shlex.quote(backhaul_iface)
+    for attempt in range(1, 4):
+        result = initialize.execute_command(agent, f"iw dev {iface} scan dump")
+        text = str(result[0] if isinstance(result, (tuple, list)) else result)
+        for block in re.split(r"(?m)^BSS ", text)[1:]:
+            match = re.match(r"([0-9a-fA-F:]{17})", block)
+            suites = re.search(r"Authentication suites:\s*(.*)", block)
+            if not match or not suites or match.group(1).lower() != str(bssid).lower():
+                continue
+            names = {"SAE": "sae", "PSK": "psk", "802.1X": "eap"}
+            found = {names[t] for t in re.findall(r"SAE|PSK|802\.1X", suites.group(1))}
+            return found
+        report_logger.print_info(f"INFO: {agent}: BSSID {bssid} not in scan results (attempt {attempt}/3)")
+        time.sleep(3)
+    return set()
 
 def verify_backhaul_akm(initialize, agent, backhaul_iface, configured_akm, expected_ssid, bssid):
     """
@@ -83,17 +94,15 @@ def verify_backhaul_akm(initialize, agent, backhaul_iface, configured_akm, expec
     Parameters: As get_advertised_backhaul_akm plus configured_akm - BackhaulAKMsAllowed value.
     Return Value: Advertised security families; raises AssertionError on mismatch.
     """
-    advertised = get_advertised_backhaul_akm(initialize, agent, backhaul_iface, bssid, expected_ssid)
+    advertised = get_advertised_backhaul_akm(initialize, agent, backhaul_iface, bssid)
     if not advertised:
-        report_logger.print_error(f"FAIL: {agent}: No AKM suites found for {expected_ssid} in scan results on {backhaul_iface}")
+        report_logger.print_error(f"FAIL: {agent}: No scan entry with AKM suites for connected BSSID {bssid} on {backhaul_iface}")
         raise AssertionError(f"{agent}: No AKM suites found in scan results")
-    allowed = {device_utils.normalize_security(t) for t in re.split(r"[,\s]+", str(configured_akm).strip()) if t}
-    if "WPA2/WPA3-Transition" in allowed:
-        allowed.update({"WPA2", "WPA3"})
+    allowed = canonical_akm_suites(configured_akm)
     if not advertised <= allowed:
-        report_logger.print_error(f"FAIL: {agent}: Advertised security {sorted(advertised)} not allowed by configured BackhaulAKMsAllowed {configured_akm} ({sorted(allowed)})")
-        raise AssertionError(f"{agent}: Advertised security {sorted(advertised)} not allowed by {configured_akm}")
-    report_logger.print_success(f"PASS: {agent} advertised security {sorted(advertised)} matches configured AKM {configured_akm}")
+        report_logger.print_error(f"FAIL: {agent}: Advertised AKM suites {sorted(advertised)} not allowed by configured BackhaulAKMsAllowed {configured_akm} ({sorted(allowed)})")
+        raise AssertionError(f"{agent}: Advertised AKM suites {sorted(advertised)} not allowed by {configured_akm}")
+    report_logger.print_success(f"PASS: {agent} advertised AKM suites {sorted(advertised)} match configured AKM {configured_akm}")
     return sorted(advertised)
 
 def verify_backhaul_association(initialize, agent, backhaul_iface, expected_ssid):
