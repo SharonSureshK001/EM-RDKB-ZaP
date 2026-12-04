@@ -16,6 +16,7 @@ import time
 from rdkbmeshzap.common_utils import device_utils, report_logger
 from rdkbmeshzap.common_utils.backhaul_utils import (
     get_backhaul_link_details,
+    verify_backhaul_akm,
     verify_backhaul_association,
     verify_controller_connectivity,
     verify_bssid_owned_by_controller,
@@ -47,6 +48,7 @@ def test_em_backhaul_akm_security_configuration(initialize):
 
         report_logger.print_step("STEP 2: Verify wireless backhaul association")
         verify_backhaul_association(initialize, agent, backhaul_iface, expected_ssid)
+        verify_backhaul_akm(initialize, agent, backhaul_iface, value, expected_ssid, bh_bssid)
 
         report_logger.print_step("STEP 3: Verify signal strength and link parameters")
         signal = initialize.get_iw_link_details(agent, backhaul_iface, "signal")
