@@ -15,6 +15,7 @@
 import time
 from rdkbmeshzap.common_utils import device_utils, report_logger
 from rdkbmeshzap.common_utils.backhaul_utils import (
+    get_controller_connected_extender,
     get_backhaul_link_details,
     verify_backhaul_akm,
     verify_backhaul_association,
@@ -27,7 +28,7 @@ def test_em_backhaul_akm_security_configuration(initialize):
     report_logger.print_test("Entering test_em_backhaul_akm_security_configuration")
     # controller = "controller"
     try:
-        agent = device_utils.get_enabled_extenders(initialize)[0]
+        agent = get_controller_connected_extender(initialize)
         backhaul_iface = initialize.read_from_database(agent, "backhaul_interface")
         expected_ssid = initialize.read_from_database("controller", "mesh_backhaul_ssid")
         controller_ip = initialize.read_from_database("controller", "bridge_ip")
@@ -35,7 +36,6 @@ def test_em_backhaul_akm_security_configuration(initialize):
         report_logger.print_step("STEP 1: Verify AKM configuration")
         bh_bssid, _ = get_backhaul_link_details(initialize, agent, backhaul_iface)
         if not bh_bssid:
-            report_logger.print_error(f"FAIL: {agent}: Backhaul is not connected on {backhaul_iface}, cannot find the Controller backhaul BSSID")
             raise AssertionError(f"{agent}: Backhaul is not connected on {backhaul_iface}")
         verify_bssid_owned_by_controller(initialize, agent, bh_bssid)
         controller_mac = initialize.read_from_database("controller", "2g_radio_mac")
@@ -59,13 +59,10 @@ def test_em_backhaul_akm_security_configuration(initialize):
         report_logger.print_success(f"{agent}: signal={signal}, freq={freq}, tx_rates={tx_rates}")
 
         if not signal:
-            report_logger.print_error(f"FAIL: {agent}: Signal strength information missing on {backhaul_iface}")
             raise AssertionError(f"{agent}: Signal strength information missing")
         if not freq or float(freq[0]) <= 0:
-            report_logger.print_error(f"FAIL: {agent}: Frequency information missing or invalid on {backhaul_iface}: {freq}")
             raise AssertionError(f"{agent}: Frequency information missing")
         if not tx_rates or float(tx_rates[0]) <= 0:
-            report_logger.print_error(f"FAIL: {agent}: Transmit bitrate information missing or invalid on {backhaul_iface}: {tx_rates}")
             raise AssertionError(f"{agent}: Transmit bitrate information missing")
         report_logger.print_success(f"PASS: Valid link information displayed (signal={signal[0]} dBm, freq={freq[0]} MHz, tx={tx_rates[0]})")
 

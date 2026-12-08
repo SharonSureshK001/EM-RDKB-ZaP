@@ -24,16 +24,16 @@ from rdkbmeshzap.common_utils import report_logger
 from rdkbmeshzap.common_utils import device_utils
 from rdkbmeshzap.common_utils.recovery_utils import get_recovery_kpi, RETRY_INTERVAL_SECONDS
 
-ETHERTYPE_EAPOL = 0x888E
-EAPOL_TYPE_KEY = 3
+ETHERTYPE_EAPOL = 0x888E  # IEEE 802.1X EAPOL (EAP over LAN) Ethernet type
+EAPOL_TYPE_KEY = 3  # EAPOL packet type 3 = EAPOL-Key (carries the 4-Way Handshake frames)
+BACKHAUL_INTERFACE_DOWN_WAIT_SECONDS = 10  # Seconds the backhaul interface stays down during the reassociation test
 
-def get_eapol_capture_filter(initialize, device):
-    """Return the EAPOL capture filter configured for the device in platform YAML."""
-    return initialize.read_from_database(device, "filter_eapol")
-
-def get_interface_down_wait_seconds(initialize):
-    """Return the configured backhaul interface down-wait time in seconds."""
-    return float(initialize.read_from_database("test_parameters", "backhaul_interface_down_wait_seconds"))
+# Canonical AKM suites: sae (WPA3-Personal incl. SAE-EXT-KEY/FT), psk (WPA2-Personal), eap (802.1X enterprise)
+AKM_ALIASES = {
+    "sae": "sae", "sae-ext-key": "sae", "ft-sae": "sae",
+    "psk": "psk", "wpa2-psk": "psk", "psk-sha256": "psk", "ft-psk": "psk",
+    "eap": "eap", "dot1x": "eap", "wpa-eap": "eap", "802.1x": "eap", "eap-sha256": "eap",
+}
 
 def get_backhaul_link_details(initialize, agent, backhaul_iface):
     """
@@ -47,14 +47,6 @@ def get_backhaul_link_details(initialize, agent, backhaul_iface):
     bssids = initialize.get_iw_link_details(agent, backhaul_iface, "bssid")
     ssids = initialize.get_iw_link_details(agent, backhaul_iface, "ssid")
     return (bssids[0].lower() if bssids else None, ssids[0].strip() if ssids else None)
-
-# Canonical AKM suites: sae (WPA3-Personal incl. SAE-EXT-KEY/FT), psk (WPA2-Personal), eap (802.1X enterprise)
-AKM_ALIASES = {
-    "sae": "sae", "sae-ext-key": "sae", "ft-sae": "sae",
-    "psk": "psk", "wpa2-psk": "psk", "psk-sha256": "psk", "ft-psk": "psk",
-    "eap": "eap", "dot1x": "eap", "wpa-eap": "eap", "802.1x": "eap", "eap-sha256": "eap",
-}
-
 
 def canonical_akm_suites(value):
     """Return the set of canonical AKM suites in a configured value such as 'sae' or 'psk+sae'."""
@@ -96,11 +88,9 @@ def verify_backhaul_akm(initialize, agent, backhaul_iface, configured_akm, expec
     """
     advertised = get_advertised_backhaul_akm(initialize, agent, backhaul_iface, bssid)
     if not advertised:
-        report_logger.print_error(f"FAIL: {agent}: No scan entry with AKM suites for connected BSSID {bssid} on {backhaul_iface}")
         raise AssertionError(f"{agent}: No AKM suites found in scan results")
     allowed = canonical_akm_suites(configured_akm)
     if not advertised <= allowed:
-        report_logger.print_error(f"FAIL: {agent}: Advertised AKM suites {sorted(advertised)} not allowed by configured BackhaulAKMsAllowed {configured_akm} ({sorted(allowed)})")
         raise AssertionError(f"{agent}: Advertised AKM suites {sorted(advertised)} not allowed by {configured_akm}")
     report_logger.print_success(f"PASS: {agent} advertised AKM suites {sorted(advertised)} match configured AKM {configured_akm}")
     return sorted(advertised)
@@ -115,14 +105,11 @@ def verify_backhaul_association(initialize, agent, backhaul_iface, expected_ssid
     Example: verify_backhaul_association(initialize, "extender1", "wifi1.3", "mesh_backhaul")
     """
     if not initialize.get_wireless_backhaul_connection_status(agent, backhaul_iface):
-        report_logger.print_error(f"FAIL: {agent}: Agent is not connected on {backhaul_iface}")
         raise AssertionError(f"{agent}: Agent is not connected on {backhaul_iface}")
     _, ssid = get_backhaul_link_details(initialize, agent, backhaul_iface)
     if ssid is None:
-        report_logger.print_error(f"FAIL: {agent}: SSID not found in link output on {backhaul_iface}")
         raise AssertionError(f"{agent}: SSID not found in link output")
     if ssid != expected_ssid:
-        report_logger.print_error(f"FAIL: {agent}: Expected SSID {expected_ssid!r}, got {ssid!r}")
         raise AssertionError(f"{agent}: Agent is not connected to expected SSID {expected_ssid!r}; got {ssid!r}")
     report_logger.print_success(f"PASS: {agent} is connected to {ssid!r} on {backhaul_iface}")
     return initialize.get_iw_dev_link_info(agent, backhaul_iface)
@@ -139,10 +126,8 @@ def verify_controller_connectivity(initialize, agent, controller_ip):
     ping_output = initialize.execute_command(agent, f"ping -c 4 -W 2 {shlex.quote(controller_ip)}")
     match = re.search(r"(\d+(?:\.\d+)?)%\s+packet loss", ping_output)
     if not match:
-        report_logger.print_error(f"FAIL: {agent}: Packet loss value not found in ping output:\n{ping_output}")
         raise AssertionError(f"Packet loss value not found in ping output:\n{ping_output}")
     if float(match.group(1)) != 0:
-        report_logger.print_error(f"FAIL: {agent}: Controller {controller_ip} ping shows {match.group(1)}% packet loss\n{ping_output}")
         raise AssertionError(f"Controller-Agent connectivity failed: {match.group(1)}% packet loss\n{ping_output}")
     report_logger.print_success(f"PASS: {agent} reached controller {controller_ip} with 0% packet loss")
 
@@ -203,7 +188,6 @@ def verify_eapol_handshake(pcap_path):
     frame_count = count_eapol_key_frames(pcap_path)
     report_logger.print_info(f"INFO: Captured EAPOL-Key frames in {pcap_path}: {frame_count}")
     if frame_count < 2:
-        report_logger.print_error(f"FAIL: Expected a complete EAPOL authentication exchange after reassociation. Found {frame_count} frame(s).")
         raise AssertionError(f"Expected a complete EAPOL authentication exchange after reassociation. Found {frame_count} frame(s).")
     report_logger.print_success(f"PASS: EAPOL authentication exchange found ({frame_count} EAPOL-Key frames)")
     return frame_count
@@ -246,5 +230,41 @@ def verify_bssid_owned_by_controller(initialize, agent, bssid, controller="contr
         return
     other_agents = [device for device in device_utils.get_enabled_extenders(initialize) if device != agent]
     owner = get_bssid_owner(initialize, bssid, other_agents)
-    report_logger.print_error(f"FAIL: {agent}: BSSID {bssid} does not belong to {controller} (owner: {owner or 'unknown'})")
     raise AssertionError(f"{agent}: BSSID {bssid} does not belong to {controller} (owner: {owner or 'unknown'})")
+
+def get_bssid_mesh_owner(initialize, agent, bssid, controller="controller"):
+    """
+    Syntax: get_bssid_mesh_owner(initialize, agent, bssid, controller="controller")
+    Description: Identify which mesh device (Controller or another Agent) owns the BSSID an Agent is connected to.
+    Parameters: initialize - Testbed interface; agent - Agent device name; bssid - Connected BSSID;
+                controller - Controller device name.
+    Return Value: The owning device name; raises AssertionError when no mesh device owns the BSSID.
+    Example: get_bssid_mesh_owner(initialize, "extender1", "02:02:21:52:a6:48")
+    """
+    other_agents = [device for device in device_utils.get_enabled_extenders(initialize) if device != agent]
+    owner = get_bssid_owner(initialize, bssid, [controller] + other_agents)
+    if not owner:
+        raise AssertionError(f"{agent}: BSSID {bssid} does not belong to any mesh device")
+    return owner
+
+def get_controller_connected_extender(initialize, controller="controller"):
+    """
+    Syntax: get_controller_connected_extender(initialize, controller="controller")
+    Description: Select the first enabled extender whose backhaul is connected directly to a Controller BSS,
+                 so tests stay valid when a second extender is daisy-chained behind another Agent.
+    Parameters: initialize - Testbed interface; controller - Controller device name.
+    Return Value: Extender device name; raises AssertionError if none is attached to the Controller.
+    Example: get_controller_connected_extender(initialize)
+    """
+    extenders = device_utils.get_enabled_extenders(initialize)
+    for agent in extenders:
+        try:
+            parent, bssid = device_utils.get_extender_parent_device(initialize, agent, [controller])
+        except Exception as exc:
+            report_logger.print_info(f"INFO: {agent}: could not resolve parent device: {exc}")
+            continue
+        if parent == controller:
+            report_logger.print_info(f"INFO: Selected {agent} (connected to {controller} BSSID {bssid}) from {extenders}")
+            return agent
+        report_logger.print_info(f"INFO: {agent} is not connected directly to {controller} (BSSID {bssid}), skipping")
+    raise AssertionError(f"No enabled extender among {extenders} is connected directly to {controller}")
