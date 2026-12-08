@@ -259,7 +259,9 @@ def get_controller_connected_extender(initialize, controller="controller"):
     extenders = device_utils.get_enabled_extenders(initialize)
     for agent in extenders:
         try:
-            parent, bssid = device_utils.get_extender_parent_device(initialize, agent, [controller])
+            backhaul_iface = initialize.read_from_database(agent, "backhaul_interface")
+            bssid, _ = get_backhaul_link_details(initialize, agent, backhaul_iface)
+            parent = get_bssid_owner(initialize, bssid, [controller]) if bssid else None
         except Exception as exc:
             report_logger.print_info(f"INFO: {agent}: could not resolve parent device: {exc}")
             continue
