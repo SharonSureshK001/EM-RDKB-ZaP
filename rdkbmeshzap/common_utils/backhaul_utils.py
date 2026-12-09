@@ -53,6 +53,7 @@ def canonical_akm_suites(value):
     tokens = [t for t in re.split(r"[,+\s]+", str(value).strip().lower()) if t]
     return {AKM_ALIASES.get(t, f"unknown({t})") for t in tokens}
 
+@device_utils.suppress_zaero_logs
 def get_advertised_backhaul_akm(initialize, agent, backhaul_iface, bssid):
     """
     Syntax: get_advertised_backhaul_akm(initialize, agent, backhaul_iface, bssid)
@@ -63,8 +64,11 @@ def get_advertised_backhaul_akm(initialize, agent, backhaul_iface, bssid):
     Return Value: Set of normalized security families (WPA2, WPA3, ...); empty set if the BSSID has no entry.
     """
     iface = shlex.quote(backhaul_iface)
+    # Filter on the device so only the connected BSS, its SSID and its AKM suites are returned (not the full scan dump)
+    awk_filter = "BEGIN{b=tolower(b)} /^BSS /{p=(index(tolower($2),b)==1)} p&&(/^BSS /||/SSID:/||/Authentication suites/)"
     for attempt in range(1, 4):
-        result = initialize.execute_command(agent, f"iw dev {iface} scan dump")
+        result = initialize.execute_command(
+        agent, f"iw dev {iface} scan dump | awk -v b={shlex.quote(str(bssid))} {shlex.quote(awk_filter)}")
         text = str(result[0] if isinstance(result, (tuple, list)) else result)
         for block in re.split(r"(?m)^BSS ", text)[1:]:
             match = re.match(r"([0-9a-fA-F:]{17})", block)

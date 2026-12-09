@@ -78,7 +78,7 @@ def test_em_backhaul_reassociation(initialize):
         except Exception as exc:
             report_logger.print_info(f"INFO: Expected interruption during restart: {exc}")
 
-        report_logger.print_step("STEP 3A: Verify disconnect occurred")
+        report_logger.print_step("STEP 4: Verify disconnect occurred")
         disconnect_seen = False
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
@@ -100,20 +100,20 @@ def test_em_backhaul_reassociation(initialize):
             raise AssertionError(f"{agent}: Backhaul interface never entered disconnected state")
         report_logger.print_success("PASS: Disconnect observed")
 
-        report_logger.print_step("STEP 4: Verify backhaul reconnection")
+        report_logger.print_step("STEP 5: Verify backhaul reconnection")
         reconnect = wait_for_reconnect(initialize, agent, backhaul_iface, expected_ssid)
         if not reconnect:
             raise AssertionError(f"{agent}: Backhaul did not reconnect to {expected_ssid!r}")
         post_bssid, post_ssid = reconnect
         report_logger.print_success(f"PASS: Reconnected to BSSID {post_bssid}, SSID {post_ssid}")
 
-        report_logger.print_step("STEP 5: Verify EAPOL authentication sequence")
+        report_logger.print_step("STEP 6: Verify EAPOL authentication sequence")
         local_pcap = device_utils.stop_and_collect_capture(initialize, agent, capture_name)
         capture_running = False
         frame_count = verify_eapol_handshake(local_pcap)
         report_logger.print_success(f"PASS: Captured {frame_count} EAPOL-Key frame(s)")
 
-        report_logger.print_step("STEP 6: Verify connectivity restoration")
+        report_logger.print_step("STEP 7: Verify connectivity restoration")
         report_logger.print_info(f"INFO: Pre-reassociation : BSSID {pre_bssid}, SSID {pre_ssid}")
         report_logger.print_info(f"INFO: Post-reassociation: BSSID {post_bssid}, SSID {post_ssid}")
         if not (post_ssid == pre_ssid == expected_ssid):
@@ -123,6 +123,7 @@ def test_em_backhaul_reassociation(initialize):
             report_logger.print_info(f"INFO: {agent} reassociated to a different BSS ({pre_bssid} -> {post_bssid}, owner {post_owner})")
         report_logger.print_success(f"PASS: {agent} is associated with a mesh BSS owned by {post_owner} (SSID {post_ssid})")
         replies = []
+        report_logger.print_step("STEP 8: Verify connectivity restoration")
         ping_output = ""
         for attempt in range(1, 4):
             ping_output, ping_rc = initialize.execute_command("controller", f"ping -c 3 -W 2 {agent_ip}", return_rc=True)
