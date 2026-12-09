@@ -61,22 +61,34 @@ def get_advertised_backhaul_akm(initialize, agent, backhaul_iface, bssid):
                  Agent. No active scan is triggered (an off-channel scan drops the backhaul link that carries the management SSH); the cached scan dump is re-read until the BSSID is listed.
     Parameters: initialize - Testbed interface; agent - Agent device name; backhaul_iface - Agent backhaul
                 interface; bssid - connected backhaul BSSID.
-    Return Value: Set of normalized security families (WPA2, WPA3, ...); empty set if the BSSID has no entry.
+    Return Value: Set of canonical AKM suites (sae, psk, eap; unrecognised suites as unknown(<token>)); empty set if the BSSID has no entry.
     """
     iface = shlex.quote(backhaul_iface)
     # Filter on the device so only the connected BSS, its SSID and its AKM suites are returned (not the full scan dump)
     awk_filter = "BEGIN{b=tolower(b)} /^BSS /{p=(index(tolower($2),b)==1)} p&&(/^BSS /||/SSID:/||/Authentication suites/)"
     for attempt in range(1, 4):
         result = initialize.execute_command(
-        agent, f"iw dev {iface} scan dump | awk -v b={shlex.quote(str(bssid))} {shlex.quote(awk_filter)}")
+            agent, f"iw dev {iface} scan dump | awk -v b={shlex.quote(str(bssid))} {shlex.quote(awk_filter)}")
         text = str(result[0] if isinstance(result, (tuple, list)) else result)
         for block in re.split(r"(?m)^BSS ", text)[1:]:
             match = re.match(r"([0-9a-fA-F:]{17})", block)
-            suites = re.search(r"Authentication suites:\s*(.*)", block)
-            if not match or not suites or match.group(1).lower() != str(bssid).lower():
+            suite_lines = re.findall(r"Authentication suites:[ \t]*(.*)", block)
+            if not match or not suite_lines or match.group(1).lower() != str(bssid).lower():
                 continue
-            names = {"SAE": "sae", "PSK": "psk", "802.1X": "eap"}
-            found = {names[t] for t in re.findall(r"SAE|PSK|802\.1X", suites.group(1))}
+            # Collect suites from every security block (WPA and RSN); unrecognised suites are kept as unknown(<token>)
+            # so they fail the allowed-set check instead of being ignored
+            found = set()
+            for suite_line in suite_lines:
+                line = re.sub(r"\([^)]*\)", "", suite_line).replace("IEEE 802.1X", "802.1X")
+                for token in line.split():
+                    if "SAE" in token.upper():
+                        found.add("sae")
+                    elif "PSK" in token.upper():
+                        found.add("psk")
+                    elif "802.1X" in token.upper():
+                        found.add("eap")
+                    else:
+                        found.add(f"unknown({token})")
             return found
         report_logger.print_info(f"INFO: {agent}: BSSID {bssid} not in scan results (attempt {attempt}/3)")
         time.sleep(3)
