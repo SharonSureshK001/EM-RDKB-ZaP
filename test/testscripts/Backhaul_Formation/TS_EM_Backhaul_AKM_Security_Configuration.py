@@ -31,11 +31,8 @@ def test_em_backhaul_akm_security_configuration(initialize):
             return
         expected_ssid = initialize.read_from_database("controller", "mesh_backhaul_ssid")
         controller_ip = initialize.read_from_database("controller", "bridge_ip")
-        controller_mac = initialize.read_from_database("controller", "2g_radio_mac")
         links = {}       # agent -> (backhaul_iface, bssid)
         akms = {}        # agent -> configured AKM
-        chained = []     # agents whose upstream BSS belongs to another extender
-
         report_logger.print_step("STEP 1: Verify AKM configuration for each Agent")
         for agent in agents:
             try:
@@ -46,26 +43,18 @@ def test_em_backhaul_akm_security_configuration(initialize):
                     continue
                 links[agent] = (backhaul_iface, bh_bssid)
                 owner = get_bssid_mesh_owner(initialize, agent, bh_bssid)
-                if owner != "controller":
-                    # Daisy-chained: the Controller BSS data model does not describe this upstream BSS.
-                    chained.append(agent)
-                    report_logger.print_info(f"INFO: {agent}: Upstream BSS {bh_bssid} is owned by {owner}, reusing the Controller-configured AKM")
-                    continue
-                device_index = device_utils.retrieve_and_store_device_index(initialize, "controller", controller_mac)
+                # BackhaulAKMsAllowed is per-BSS: resolve the owning device's Device/Radio/BSS entry
+                #through the Controller's DataElements (owner is the Controller or another Agent).
+                owner_mac = initialize.read_from_database(owner, "2g_radio_mac")
+                device_index = device_utils.retrieve_and_store_device_index(initialize, owner, owner_mac)
                 radio_index = initialize.get_radio_index("controller", bh_bssid)
                 bss_index = initialize.get_bss_index("controller", bh_bssid)
                 akms[agent] = initialize.get_backhaul_akm("controller", device_index, radio_index, bss_index)
-                report_logger.print_success(f"PASS: {agent}: Configured AKM: {akms[agent]}")
+                #report_logger.print_success(f"PASS: {agent}: Configured AKM: {akms[agent]}")
+                report_logger.print_success(f"PASS: {agent}: Configured AKM of BSS {bh_bssid} (owner: {owner}): {akms[agent]}")
             except Exception as exc:
                 report_logger.print_error(f"FAIL: {agent}: {exc}")
-        if chained and akms:
-            shared_akm = next(iter(akms.values()))
-            for agent in chained:
-                akms[agent] = shared_akm
-        elif chained:
-            for agent in chained:
-                report_logger.print_error(f"FAIL: {agent}: No Controller-attached extender available to determine the configured AKM")
-
+        
         report_logger.print_step("STEP 2: Verify wireless backhaul association and advertised AKM for each Agent")
         for agent in agents:
             if agent not in links or agent not in akms:
