@@ -113,7 +113,7 @@ def test_em_backhaul_reassociation(initialize):
         frame_count = verify_eapol_handshake(local_pcap)
         report_logger.print_success(f"PASS: Captured {frame_count} EAPOL-Key frame(s)")
 
-        report_logger.print_step("STEP 7: Verify connectivity restoration")
+        report_logger.print_step("STEP 7: Verify parent BSS and SSID after reassociation")
         report_logger.print_info(f"INFO: Pre-reassociation : BSSID {pre_bssid}, SSID {pre_ssid}")
         report_logger.print_info(f"INFO: Post-reassociation: BSSID {post_bssid}, SSID {post_ssid}")
         if not (post_ssid == pre_ssid == expected_ssid):
